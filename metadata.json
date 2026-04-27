@@ -1,0 +1,6 @@
+{
+  "name": "Visual Field Instruction Translator",
+  "description": "A technician tool for guiding patients through visual field tests in Spanish, French, and Arabic using step-by-step translated instructions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
