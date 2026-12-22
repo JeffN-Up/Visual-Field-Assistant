@@ -215,3 +215,12 @@ export const PTOSIS_INSTRUCTIONS: InstructionStep[] = [
 
 // Fallback for backwards compatibility or single references
 export const INSTRUCTIONS = STANDARD_INSTRUCTIONS;
+
+
+// Keep the left-eye variant and bundled audio in sync.
+export const PATCH_LEFT_ARABIC = 'سأقوم بتغطية عينك اليمنى الآن. سنختبر عينك اليسرى.';
+export const ARABIC_AUDIO_PRESETS = [
+  ...STANDARD_INSTRUCTIONS.map(step => ({ id: step.id, text: step.translations.arabic })),
+  ...PTOSIS_INSTRUCTIONS.map(step => ({ id: step.id, text: step.translations.arabic })),
+  { id: 'patch_eye_left', text: PATCH_LEFT_ARABIC }
+];

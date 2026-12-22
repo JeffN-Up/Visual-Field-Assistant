@@ -14,7 +14,7 @@ import {
   Eye,
   Activity
 } from 'lucide-react';
-import { STANDARD_INSTRUCTIONS, PTOSIS_INSTRUCTIONS } from './constants';
+import { STANDARD_INSTRUCTIONS, PTOSIS_INSTRUCTIONS, ARABIC_AUDIO_PRESETS, PATCH_LEFT_ARABIC } from './constants';
 import { Language, InstructionStep } from './types';
 
 const safeLocalStorage = {
@@ -42,6 +42,9 @@ export default function App() {
   const [technicianName, setTechnicianName] = useState(() => safeLocalStorage.getItem('vft_tech_name') || '');
   const [activeEye, setActiveEye] = useState<'right' | 'left'>('right');
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speechNotice, setSpeechNotice] = useState('');
+  const arabicAudio = useRef<HTMLAudioElement | null>(null);
+  const speechRequest = useRef(0);
   const [customPhrase, setCustomPhrase] = useState('');
   const [isTranslating, setIsTranslating] = useState(false);
   const [translatedCustomPhrase, setTranslatedCustomPhrase] = useState('');
@@ -67,33 +70,104 @@ export default function App() {
     safeLocalStorage.setItem('vft_tech_name', technicianName);
   }, [technicianName]);
 
-  // TTS Helper
-  const speak = useCallback((text: string, lang: Language) => {
-    try {
-      if (!window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      
-      utterance.onstart = () => setIsSpeaking(true);
-      utterance.onend = () => setIsSpeaking(false);
-      utterance.onerror = () => setIsSpeaking(false);
-
-      const langMap: Record<Language, string> = {
-        english: 'en-US',
-        spanish: 'es-ES',
-        french: 'fr-FR',
-        arabic: 'ar-SA'
-      };
-      utterance.lang = langMap[lang];
-      const voices = window.speechSynthesis.getVoices();
-      const voice = voices.find(v => v.lang.startsWith(langMap[lang]));
-      if (voice) utterance.voice = voice;
-      window.speechSynthesis.speak(utterance);
-    } catch (err) {
-      console.error("Speech synthesis failed:", err);
-      setIsSpeaking(false);
+  // Cancel stale speech so changing eyes, phrases or languages never plays the old instruction.
+  const stopSpeaking = useCallback(() => {
+    speechRequest.current++;
+    try { window.speechSynthesis?.cancel(); } catch { /* unavailable */ }
+    if (arabicAudio.current) {
+      arabicAudio.current.pause();
+      try { arabicAudio.current.currentTime = 0; } catch { /* not loaded yet */ }
     }
+    setIsSpeaking(false);
+    setSpeechNotice('');
   }, []);
+
+  useEffect(() => {
+    stopSpeaking();
+    return stopSpeaking;
+  }, [currentLanguage, activeEye, activeStep, protocol, technicianName, stopSpeaking]);
+
+  const speak = useCallback((text: string, lang: Language, presetId?: string) => {
+    stopSpeaking();
+    const request = speechRequest.current;
+    const valid = () => request === speechRequest.current;
+    const finished = () => { if (valid()) setIsSpeaking(false); };
+    const failed = (message: string) => {
+      if (valid()) {
+        setSpeechNotice(message);
+        setIsSpeaking(false);
+      }
+    };
+    const langMap: Record<Language, string> = {
+      english: 'en-US', spanish: 'es-ES', french: 'fr-FR', arabic: 'ar-SA'
+    };
+    const preset = lang === 'arabic' ? ARABIC_AUDIO_PRESETS.find(
+      item => presetId ? item.id === presetId : item.text.trim() === text.trim()
+    ) : undefined;
+
+    // Preset Arabic plays bundled audio first, independent of Windows/Chrome voices.
+    // A native Arabic voice can still speak custom text.
+    const playArabicAudio = () => {
+      const player = arabicAudio.current;
+      if (!preset || !player) {
+        failed('No Arabic voice is installed. Use a preset phrase or install an Arabic speech voice on this device.');
+        return;
+      }
+      player.onplaying = () => {
+        if (valid()) {
+          setIsSpeaking(true);
+          setSpeechNotice(text === preset.text
+            ? 'Playing built-in Arabic audio.'
+            : 'Playing the standard Arabic greeting (without the technician name).');
+        }
+      };
+      player.onended = () => {
+        if (valid()) {
+          setIsSpeaking(false);
+          setSpeechNotice(text === preset.text
+            ? 'Arabic audio complete.'
+            : 'Standard Arabic greeting played (without the technician name).');
+        }
+      };
+      player.onerror = () => failed('Arabic audio could not load. Please refresh and try again.');
+      player.src = '/audio/ar/' + preset.id + '.wav';
+      player.play().catch(() => failed('Arabic playback could not start. Check your audio settings and press Play Phrase again.'));
+    };
+
+    if (preset && text === preset.text) {
+      playArabicAudio();
+      return;
+    }
+
+    try {
+      const synthesis = window.speechSynthesis;
+      const voices = synthesis?.getVoices() ?? [];
+      const languagePrefix = langMap[lang].split('-')[0];
+      const voice = voices.find(v => v.lang.toLowerCase() === langMap[lang].toLowerCase()) ??
+        voices.find(v => v.lang.toLowerCase().split(/[-_]/)[0] === languagePrefix);
+      if (!synthesis || (lang === 'arabic' && !voice)) {
+        if (preset) playArabicAudio();
+        else failed(lang === 'arabic'
+          ? 'No Arabic voice is installed for custom phrases. All preset Arabic audio is available without an installed voice.'
+          : 'Speech synthesis is unavailable in this browser.');
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = voice?.lang || langMap[lang];
+      if (voice) utterance.voice = voice;
+      utterance.onstart = () => { if (valid()) setIsSpeaking(true); };
+      utterance.onend = finished;
+      utterance.onerror = event => {
+        if (!valid() || event.error === 'canceled' || event.error === 'interrupted') return;
+        if (preset) playArabicAudio();
+        else failed('This speech voice could not play. Check the device speech settings.');
+      };
+      synthesis.speak(utterance);
+    } catch {
+      if (preset) playArabicAudio();
+      else failed('Speech playback could not start on this browser.');
+    }
+  }, [stopSpeaking]);
 
   // Translate known phrases instantly; use on-device translation only if the browser supports it.
   // Do not store or send custom patient text to an external translation service.
@@ -166,13 +240,7 @@ export default function App() {
 
   const resetSteps = () => {
     setActiveStep(0);
-    try {
-      if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    } catch (e) {
-      console.warn('speechSynthesis cancel blocked:', e);
-    }
+    stopSpeaking();
   };
 
   // Dynamic Instructions with Name Injection
@@ -186,7 +254,7 @@ export default function App() {
         translations: {
           spanish: 'Voy a cubrir su ojo derecho ahora. Vamos a examinar su ojo izquierdo.',
           french: 'Je vais couvrir votre œil droit maintenant. Nous allons tester votre œil gauche.',
-          arabic: 'سأقوم بتغطية عينك اليمنى الآن. سنختبر عينك اليسرى.'
+          arabic: PATCH_LEFT_ARABIC
         }
       };
     }
@@ -210,6 +278,7 @@ export default function App() {
   }, [currentInstructionsList, technicianName, activeEye]);
 
   const currentInstruction = getDynamicInstruction(activeStep);
+  const currentArabicAudioId = currentInstruction?.id === 'patch_eye' && activeEye === 'left' ? 'patch_eye_left' : currentInstruction?.id;
 
   // Keyboard Shortcuts
   useEffect(() => {
@@ -225,13 +294,13 @@ export default function App() {
         e.preventDefault();
         if (currentInstruction) {
           const textToSpeak = (currentInstruction.translations && currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>]) || currentInstruction.english;
-          speak(textToSpeak, currentLanguage);
+          speak(textToSpeak, currentLanguage, currentArabicAudioId);
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeStep, currentLanguage, speak, currentInstruction]);
+  }, [activeStep, currentLanguage, speak, currentInstruction, currentArabicAudioId]);
 
   const langCodes: Record<Language, string> = {
     english: 'EN',
@@ -249,6 +318,7 @@ export default function App() {
 
   return (
     <div className="w-full h-screen bg-bg-dark text-slate-200 font-sans p-6 md:p-10 flex flex-col overflow-hidden select-none relative">
+      <audio ref={arabicAudio} preload="none" />
       {/* Background Glows for Depth */}
       <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-accent-cyan/10 rounded-full blur-[120px] pointer-events-none"></div>
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-500/5 rounded-full blur-[120px] pointer-events-none"></div>
@@ -444,7 +514,7 @@ export default function App() {
                     <button
                       onClick={() => {
                         const textToSpeak = (currentInstruction.translations && currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>]) || currentInstruction.english;
-                        speak(textToSpeak, currentLanguage);
+                        speak(textToSpeak, currentLanguage, currentArabicAudioId);
                       }}
                       className="mx-auto flex items-center gap-4 bg-accent-cyan px-8 md:px-10 py-4 md:py-5 rounded-2xl text-slate-950 font-bold hover:brightness-110 active:scale-[0.95] transition-all shadow-[0_0_40px_rgba(34,211,238,0.4)] group overflow-hidden relative min-w-[200px] justify-center"
                     >
@@ -468,6 +538,7 @@ export default function App() {
                       </span>
                     </button>
                     <p className="text-[9px] font-mono uppercase tracking-widest text-slate-500 opacity-60">Keyboard Shortcut: 'S'</p>
+                    {speechNotice && <p className="text-sm text-slate-300" role="status">{speechNotice}</p>}
                   </div>
                 </motion.div>
               )}
@@ -559,6 +630,7 @@ export default function App() {
             {translatedCustomPhrase && !translationError && (
               <p dir={currentLanguage === 'arabic' ? 'rtl' : 'ltr'} className="text-sm text-accent-cyan font-medium px-1" aria-live="polite">{translatedCustomPhrase}</p>
             )}
+            {currentLanguage === 'arabic' && speechNotice && translatedCustomPhrase && <p className="text-xs text-slate-300" role="status">{speechNotice}</p>}
             {translationError && (
               <p className="text-[10px] md:text-xs text-red-400 font-mono italic px-1">
                 ⚠ {translationError}
