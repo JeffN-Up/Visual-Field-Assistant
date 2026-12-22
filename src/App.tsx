@@ -117,7 +117,7 @@ export default function App() {
         if (valid()) {
           setIsSpeaking(true);
           setSpeechNotice(text === preset.text
-            ? 'Playing built-in Arabic audio.'
+            ? 'Playing pre-recorded neural Arabic audio.'
             : 'Playing the standard Arabic greeting (without the technician name).');
         }
       };
@@ -130,7 +130,7 @@ export default function App() {
         }
       };
       player.onerror = () => failed('Arabic audio could not load. Please refresh and try again.');
-      player.src = '/audio/ar/' + preset.id + '.wav';
+      player.src = '/audio/ar/' + preset.id + '.mp3';
       player.play().catch(() => failed('Arabic playback could not start. Check your audio settings and press Play Phrase again.'));
     };
 

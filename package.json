@@ -8,9 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "generate:arabic": "node scripts/generate-arabic-audio.mjs",
-    "prebuild": "npm run generate:arabic",
-    "predev": "npm run generate:arabic"
+    "generate:arabic": "node scripts/generate-arabic-audio.mjs"
   },
   "dependencies": {
     "@fontsource/audiowide": "^5.3.1",
@@ -32,7 +30,6 @@
     "@types/react-dom": "^19.0.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.12",
-    "espeak-ng": "^1.0.2",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2"
   }

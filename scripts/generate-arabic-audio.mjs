@@ -1,31 +1,18 @@
+// Optional offline voice regeneration; the resulting MP3 files are checked into Git.
 import { build } from 'esbuild';
-import ESpeak from 'espeak-ng';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-
+const modelPath = process.argv[2];
+if (!modelPath) throw new Error('Usage: npm run generate:arabic -- /path/to/ar_JO-kareem-medium.onnx');
 const compiled = await build({
-  entryPoints: ['src/constants.ts'],
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  write: false
+  entryPoints: ['src/constants.ts'], bundle: true, platform: 'node', format: 'esm', write: false
 });
 const moduleUrl = 'data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].text).toString('base64');
 const { ARABIC_AUDIO_PRESETS } = await import(moduleUrl);
-const audioDirectory = resolve('public/audio/ar');
-await mkdir(audioDirectory, { recursive: true });
-
-for (const { id, text } of ARABIC_AUDIO_PRESETS) {
-  if (!/^[a-z_]+$/.test(id) || !text.trim()) throw new Error('Invalid Arabic preset: ' + id);
-  const engine = await ESpeak({
-    arguments: ['-v', 'ar', '-s', '135', '-w', 'output.wav', text],
-    print: () => {},
-    printErr: message => console.error(message)
-  });
-  const audio = engine.FS.readFile('output.wav');
-  if (audio.length < 44 || String.fromCharCode(...audio.subarray(0, 4)) !== 'RIFF') {
-    throw new Error('Arabic audio generation failed for ' + id);
-  }
-  await writeFile(resolve(audioDirectory, id + '.wav'), audio);
-}
-console.log('Generated ' + ARABIC_AUDIO_PRESETS.length + ' Arabic preset audio files.');
+const result = spawnSync(
+  process.env.PIPER_PYTHON || 'python3',
+  ['scripts/generate-arabic-audio.py', resolve(modelPath), resolve('public/audio/ar')],
+  { input: JSON.stringify(ARABIC_AUDIO_PRESETS), encoding: 'utf-8', stdio: ['pipe', 'inherit', 'inherit'] }
+);
+if (result.error) throw result.error;
+if (result.status !== 0) throw new Error('Neural audio generation failed: ' + result.status);

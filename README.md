@@ -16,8 +16,16 @@ Create a Static Site from the `gabes-render` branch. Build command: `npm install
 Custom phrases use the browser's on-device Translator API if available; unsupported browsers/languages are reported clearly. The original preset instructions continue to work. Speech depends on available browser/device voices. Verify all translations and clinical instructions with qualified staff/interpreters before patient use, and do not enter identifying patient information.
 
 
-### Arabic audio fallback
+### Arabic audio
 
-During the static site build, `scripts/generate-arabic-audio.mjs` generates WAV clips from the original Arabic preset text with eSpeak NG (build-time synthesizer). The site serves these clips directly without API keys or a system Arabic voice. The eye-patching clip is selected for the correct eye. Personalized introductions and other free-form Arabic text use an installed Arabic speech voice if one exists; otherwise the prebuilt greeting is available without the name, and arbitrary custom speech shows a clear notice.
+The 24 preset Arabic recordings are stored in `public/audio/ar` as compressed MP3 files. They were synthesized offline using Piper's Kareem neural voice (Jordanian Arabic), from the public [Piper voices model repository](https://huggingface.co/rhasspy/piper-voices/tree/main/ar/ar_JO/kareem/medium) (repository license MIT; see the individual voice model card for training-data information). The model and speech-generation engine are not deployed. Render serves only static audio, so there are no per-phrase API calls, fees or system-voice requirements.
 
-Generated Arabic speech is synthetic and has not been professionally pronunciation-reviewed. Confirm instructions and pronunciation with a qualified Arabic interpreter before clinical use.
+To regenerate recordings, install Python with `piper-tts` and FFmpeg, download the Arabic Kareem ONNX model plus its matching JSON configuration, and run:
+
+```sh
+npm run generate:arabic -- /path/to/ar_JO-kareem-medium.onnx
+```
+
+The ordinary `npm run build` uses the pre-generated MP3s without downloading any model. Custom Arabic text and personalized greetings still need an installed Arabic system voice; otherwise the preset greeting omits the technician name, and custom speech shows an explanatory notice.
+
+The neural recordings are synthetic and have not been professionally pronunciation-reviewed. Confirm instructions and pronunciation with a qualified Arabic interpreter before clinical use.
