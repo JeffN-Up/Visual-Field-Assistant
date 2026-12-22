@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Globe, 
@@ -10,28 +10,43 @@ import {
   Sparkles,
   Info,
   ChevronLeft,
-  RotateCcw
+  RotateCcw,
+  Eye,
+  Activity
 } from 'lucide-react';
-import { INSTRUCTIONS } from './constants';
+import { STANDARD_INSTRUCTIONS, PTOSIS_INSTRUCTIONS } from './constants';
 import { Language, InstructionStep } from './types';
-import { GoogleGenAI } from "@google/genai";
 
-// Initialize Gemini for custom translations
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const safeLocalStorage = {
+  getItem: (key: string): string | null => {
+    try {
+      return localStorage.getItem(key);
+    } catch (e) {
+      console.warn('localStorage access blocked:', e);
+      return null;
+    }
+  },
+  setItem: (key: string, value: string): void => {
+    try {
+      localStorage.setItem(key, value);
+    } catch (e) {
+      console.warn('localStorage set blocked:', e);
+    }
+  }
+};
 
 export default function App() {
   const [currentLanguage, setCurrentLanguage] = useState<Language>('spanish');
   const [activeStep, setActiveStep] = useState(0);
-  const [technicianName, setTechnicianName] = useState(() => localStorage.getItem('vft_tech_name') || '');
+  const [protocol, setProtocol] = useState<'standard' | 'ptosis'>('standard');
+  const [technicianName, setTechnicianName] = useState(() => safeLocalStorage.getItem('vft_tech_name') || '');
   const [activeEye, setActiveEye] = useState<'right' | 'left'>('right');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [customPhrase, setCustomPhrase] = useState('');
   const [isTranslating, setIsTranslating] = useState(false);
   const [translatedCustomPhrase, setTranslatedCustomPhrase] = useState('');
-  const [translationCache, setTranslationCache] = useState<Record<string, Record<string, string>>>(() => {
-    const saved = localStorage.getItem('vft_translation_cache');
-    return saved ? JSON.parse(saved) : {};
-  });
+  const translationRequest = useRef(0);
+  const [translationError, setTranslationError] = useState<string | null>(null);
   const [sessionStartTime] = useState(new Date());
   const [elapsed, setElapsed] = useState('00:00:00');
 
@@ -49,74 +64,96 @@ export default function App() {
 
   // Save tech name to localStorage
   useEffect(() => {
-    localStorage.setItem('vft_tech_name', technicianName);
+    safeLocalStorage.setItem('vft_tech_name', technicianName);
   }, [technicianName]);
 
   // TTS Helper
   const speak = useCallback((text: string, lang: Language) => {
-    if (!window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    try {
+      if (!window.speechSynthesis) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      
+      utterance.onstart = () => setIsSpeaking(true);
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => setIsSpeaking(false);
 
-    const langMap: Record<Language, string> = {
-      english: 'en-US',
-      spanish: 'es-ES',
-      french: 'fr-FR',
-      arabic: 'ar-SA'
-    };
-    utterance.lang = langMap[lang];
-    const voices = window.speechSynthesis.getVoices();
-    const voice = voices.find(v => v.lang.startsWith(langMap[lang]));
-    if (voice) utterance.voice = voice;
-    window.speechSynthesis.speak(utterance);
+      const langMap: Record<Language, string> = {
+        english: 'en-US',
+        spanish: 'es-ES',
+        french: 'fr-FR',
+        arabic: 'ar-SA'
+      };
+      utterance.lang = langMap[lang];
+      const voices = window.speechSynthesis.getVoices();
+      const voice = voices.find(v => v.lang.startsWith(langMap[lang]));
+      if (voice) utterance.voice = voice;
+      window.speechSynthesis.speak(utterance);
+    } catch (err) {
+      console.error("Speech synthesis failed:", err);
+      setIsSpeaking(false);
+    }
   }, []);
 
-  // Save cache to localStorage
-  useEffect(() => {
-    localStorage.setItem('vft_translation_cache', JSON.stringify(translationCache));
-  }, [translationCache]);
+  // Translate known phrases instantly; use on-device translation only if the browser supports it.
+  // Do not store or send custom patient text to an external translation service.
+  const resetCustomTranslation = () => {
+    translationRequest.current++;
+    setTranslatedCustomPhrase('');
+    setTranslationError(null);
+    setIsTranslating(false);
+  };
 
-  // Handle custom translation with Gemini or Cache
   const handleTranslateCustom = async () => {
-    if (!customPhrase.trim()) return;
-    
-    // Check cache first to save tokens
-    const cacheKey = customPhrase.trim().toLowerCase();
-    if (translationCache[cacheKey]?.[currentLanguage]) {
-      setTranslatedCustomPhrase(translationCache[cacheKey][currentLanguage]);
+    const text = customPhrase.trim();
+    if (!text) return;
+    const request = ++translationRequest.current;
+    setTranslationError(null);
+    setTranslatedCustomPhrase('');
+    const normalized = (value: string) => value.trim().toLowerCase().replace(/[.!?]+$/, '');
+    const known = [...STANDARD_INSTRUCTIONS, ...PTOSIS_INSTRUCTIONS].find(
+      step => normalized(step.english) === normalized(text)
+    );
+    if (currentLanguage === 'english') {
+      setTranslatedCustomPhrase(text);
+      return;
+    }
+    if (known) {
+      setTranslatedCustomPhrase(known.translations[currentLanguage]);
       return;
     }
 
+    const lang = { spanish: 'es', french: 'fr', arabic: 'ar' }[currentLanguage];
+    const factory = (window as unknown as { Translator?: {
+      availability(options: { sourceLanguage: string; targetLanguage: string }): Promise<string>;
+      create(options: { sourceLanguage: string; targetLanguage: string }): Promise<{
+        translate(value: string): Promise<string>; destroy?(): void
+      }>;
+    } }).Translator;
     setIsTranslating(true);
+    let translator: Awaited<ReturnType<NonNullable<typeof factory>['create']>> | undefined;
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: `Translate the following ophthalmic instruction from English to ${currentLanguage}. ONLY provide the translated text, no other commentary: "${customPhrase}"`,
-      });
-      const translation = response.text || '';
-      setTranslatedCustomPhrase(translation);
-      
-      // Update cache
-      setTranslationCache(prev => ({
-        ...prev,
-        [cacheKey]: {
-          ...(prev[cacheKey] || {}),
-          [currentLanguage]: translation
-        }
-      }));
-    } catch (error) {
-      console.error('Translation error:', error);
+      if (!factory) throw new Error('Custom translation needs a browser with on-device translation. All preset phrases still work. Use a qualified interpreter for other instructions.');
+      const options = { sourceLanguage: 'en', targetLanguage: lang };
+      const status = await factory.availability(options);
+      if (status === 'unavailable') throw new Error('On-device translation is unavailable for this language. Preset phrases still work.');
+      if (request !== translationRequest.current) return;
+      translator = await factory.create(options);
+      const translated = (await translator.translate(text)).trim();
+      if (!translated) throw new Error('No translation was returned. Please use a qualified interpreter.');
+      if (request === translationRequest.current) setTranslatedCustomPhrase(translated);
+    } catch (error: unknown) {
+      if (request === translationRequest.current) setTranslationError(error instanceof Error ? error.message : 'Custom translation unavailable. Preset phrases still work.');
     } finally {
-      setIsTranslating(false);
+      translator?.destroy?.();
+      if (request === translationRequest.current) setIsTranslating(false);
     }
   };
 
+  const currentInstructionsList = protocol === 'standard' ? STANDARD_INSTRUCTIONS : PTOSIS_INSTRUCTIONS;
+
   const nextStep = () => {
-    if (activeStep < INSTRUCTIONS.length - 1) {
+    if (activeStep < currentInstructionsList.length - 1) {
       setActiveStep(prev => prev + 1);
     }
   };
@@ -129,16 +166,32 @@ export default function App() {
 
   const resetSteps = () => {
     setActiveStep(0);
-    window.speechSynthesis.cancel();
+    try {
+      if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (e) {
+      console.warn('speechSynthesis cancel blocked:', e);
+    }
   };
 
   // Dynamic Instructions with Name Injection
   const getDynamicInstruction = useCallback((index: number) => {
-    const original = INSTRUCTIONS[index];
+    const original = currentInstructionsList[index];
+    if (!original) return null;
+    if (original.id === 'patch_eye' && activeEye === 'left') {
+      return {
+        ...original,
+        english: 'I am going to cover your right eye now. We will test your left eye.',
+        translations: {
+          spanish: 'Voy a cubrir su ojo derecho ahora. Vamos a examinar su ojo izquierdo.',
+          french: 'Je vais couvrir votre œil droit maintenant. Nous allons tester votre œil gauche.',
+          arabic: 'سأقوم بتغطية عينك اليمنى الآن. سنختبر عينك اليسرى.'
+        }
+      };
+    }
     if (index === 0 && technicianName.trim()) {
       const prefixEng = `Hello, my name is ${technicianName}. `;
-      // Simple prefix for translations - for production we'd ideally have these translated properly
-      // but for this applet we can just prefix "Hello, I am [Name]"
       const prefixSpa = `Hola, mi nombre es ${technicianName}. `;
       const prefixFra = `Bonjour, je m'appelle ${technicianName}. `;
       const prefixAra = `مرحباً، اسمي ${technicianName}. `;
@@ -154,7 +207,7 @@ export default function App() {
       };
     }
     return original;
-  }, [technicianName]);
+  }, [currentInstructionsList, technicianName, activeEye]);
 
   const currentInstruction = getDynamicInstruction(activeStep);
 
@@ -170,12 +223,15 @@ export default function App() {
         prevStep();
       } else if (e.key.toLowerCase() === 's') {
         e.preventDefault();
-        speak(currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>], currentLanguage);
+        if (currentInstruction) {
+          const textToSpeak = (currentInstruction.translations && currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>]) || currentInstruction.english;
+          speak(textToSpeak, currentLanguage);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeStep, currentLanguage, speak]);
+  }, [activeStep, currentLanguage, speak, currentInstruction]);
 
   const langCodes: Record<Language, string> = {
     english: 'EN',
@@ -204,7 +260,7 @@ export default function App() {
             <LayoutGrid size={12} />
             Clinical Translation System
           </h1>
-          <h2 className="text-xl md:text-2xl font-light tracking-tight">Visual Field Assistant <span className="text-slate-500 font-extralight italic">v2.4</span></h2>
+          <h2 className="text-xl md:text-2xl font-light tracking-tight">Gabe's Visual Field Translator <span className="text-slate-500 font-extralight italic">v2.4</span></h2>
         </div>
           <div className="flex flex-wrap gap-3 w-full md:w-auto">
             <div className="flex-1 md:flex-none flex bg-white/5 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden shadow-xl">
@@ -239,31 +295,87 @@ export default function App() {
       </header>
 
       <div className="relative z-10 flex-1 flex flex-col md:grid md:grid-cols-12 gap-6 md:gap-8 min-h-0 overflow-y-auto md:overflow-hidden pb-20 md:pb-0">
-        {/* Left Sidebar: Language Selection */}
-        <nav className="shrink-0 md:col-span-3 flex flex-col gap-3 min-h-0">
-          <h3 className="text-[10px] uppercase tracking-widest text-slate-500 mb-2 px-2 font-semibold italic">Target Language</h3>
-          <div className="flex md:flex-col gap-3">
-            {(['spanish', 'french', 'arabic'] as const).map((lang) => (
+        {/* Left Sidebar: Language Selection & Protocol Selection */}
+        <nav className="shrink-0 md:col-span-3 flex flex-col gap-5 min-h-0">
+          <div>
+            <h3 className="text-[10px] uppercase tracking-widest text-slate-500 mb-2 px-2 font-semibold italic">Target Language</h3>
+            <div className="flex md:flex-col gap-3">
+              {(['spanish', 'french', 'arabic'] as const).map((lang) => (
+                <button
+                  key={lang}
+                  onClick={() => { resetCustomTranslation(); setCurrentLanguage(lang); }}
+                  className={`flex-1 md:flex-none flex items-center gap-4 p-4 rounded-2xl transition-all backdrop-blur-md ${
+                    currentLanguage === lang 
+                    ? 'bg-accent-cyan/20 border border-accent-cyan/50 text-accent-cyan shadow-[0_0_30px_rgba(34,211,238,0.15)] ring-1 ring-accent-cyan/30' 
+                    : 'bg-white/5 border border-white/10 text-slate-400 hover:bg-white/10 hover:border-white/20'
+                  }`}
+                >
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs transition-all ${
+                    currentLanguage === lang ? 'bg-accent-cyan text-slate-900 shadow-[0_0_15px_rgba(34,211,238,0.5)] scale-110' : 'bg-slate-800 text-slate-400'
+                  }`}>
+                    {langCodes[lang]}
+                  </div>
+                  <div className="text-left hidden md:block">
+                    <div className="text-sm font-semibold uppercase tracking-wide">{lang}</div>
+                    <div className="text-[10px] opacity-60 uppercase font-mono">{langNative[lang]}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-[10px] uppercase tracking-widest text-slate-500 mb-2 px-2 font-semibold italic">Protocol</h3>
+            <div className="flex md:flex-col gap-2">
               <button
-                key={lang}
-                onClick={() => setCurrentLanguage(lang)}
-                className={`flex-1 md:flex-none flex items-center gap-4 p-4 rounded-2xl transition-all backdrop-blur-md ${
-                  currentLanguage === lang 
-                  ? 'bg-accent-cyan/20 border border-accent-cyan/50 text-accent-cyan shadow-[0_0_30px_rgba(34,211,238,0.15)] ring-1 ring-accent-cyan/30' 
-                  : 'bg-white/5 border border-white/10 text-slate-400 hover:bg-white/10 hover:border-white/20'
+                onClick={() => {
+                  setProtocol('standard');
+                  setActiveStep(0);
+                  try {
+                    if (window.speechSynthesis) {
+                      window.speechSynthesis.cancel();
+                    }
+                  } catch (e) {
+                    console.warn('speechSynthesis cancel blocked:', e);
+                  }
+                }}
+                className={`flex-1 md:flex-none flex items-center gap-3 p-3.5 rounded-xl transition-all text-left border ${
+                  protocol === 'standard'
+                    ? 'bg-accent-cyan/20 border-accent-cyan/40 text-accent-cyan shadow-[0_0_20px_rgba(34,211,238,0.1)] ring-1 ring-accent-cyan/20'
+                    : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
                 }`}
               >
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs transition-all ${
-                  currentLanguage === lang ? 'bg-accent-cyan text-slate-900 shadow-[0_0_15px_rgba(34,211,238,0.5)] scale-110' : 'bg-slate-800 text-slate-400'
-                }`}>
-                  {langCodes[lang]}
-                </div>
-                <div className="text-left hidden md:block">
-                  <div className="text-sm font-semibold uppercase tracking-wide">{lang}</div>
-                  <div className="text-[10px] opacity-60 uppercase font-mono">{langNative[lang]}</div>
+                <Activity size={14} className={protocol === 'standard' ? 'text-accent-cyan' : 'text-slate-500'} />
+                <div className="text-left">
+                  <div className="text-xs font-bold uppercase tracking-wide">Standard SITA</div>
+                  <div className="text-[8px] opacity-50 uppercase font-mono hidden md:block">Full Visual Field</div>
                 </div>
               </button>
-            ))}
+              <button
+                onClick={() => {
+                  setProtocol('ptosis');
+                  setActiveStep(0);
+                  try {
+                    if (window.speechSynthesis) {
+                      window.speechSynthesis.cancel();
+                    }
+                  } catch (e) {
+                    console.warn('speechSynthesis cancel blocked:', e);
+                  }
+                }}
+                className={`flex-1 md:flex-none flex items-center gap-3 p-3.5 rounded-xl transition-all text-left border ${
+                  protocol === 'ptosis'
+                    ? 'bg-accent-cyan/20 border-accent-cyan/40 text-accent-cyan shadow-[0_0_20px_rgba(34,211,238,0.1)] ring-1 ring-accent-cyan/20'
+                    : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
+                }`}
+              >
+                <Eye size={14} className={protocol === 'ptosis' ? 'text-accent-cyan' : 'text-slate-500'} />
+                <div className="text-left">
+                  <div className="text-xs font-bold uppercase tracking-wide">Ptosis Field</div>
+                  <div className="text-[8px] opacity-50 uppercase font-mono hidden md:block">Eyelid Protocol</div>
+                </div>
+              </button>
+            </div>
           </div>
 
           <div className="mt-auto p-5 rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-xl hidden md:block shadow-inner">
@@ -292,73 +404,78 @@ export default function App() {
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent"></div>
             
             <AnimatePresence mode="wait">
-              <motion.div
-                key={`${activeStep}-${currentLanguage}-${technicianName}`}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-                className="relative z-10 space-y-6 md:space-y-10"
-              >
-                <div>
-                  <div className="flex items-center justify-center gap-3 mb-4 md:mb-6">
-                    <div className="h-px w-6 md:w-8 bg-accent-cyan/30"></div>
-                    <span className="inline-block text-accent-cyan text-[8px] md:text-[10px] font-mono uppercase tracking-[0.4em]">Patient Instruction</span>
-                    <div className="h-px w-6 md:w-8 bg-accent-cyan/30"></div>
+              {currentInstruction && (
+                <motion.div
+                  key={`${activeStep}-${currentLanguage}-${technicianName}`}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+                  className="relative z-10 space-y-6 md:space-y-10"
+                >
+                  <div>
+                    <div className="flex items-center justify-center gap-3 mb-4 md:mb-6">
+                      <div className="h-px w-6 md:w-8 bg-accent-cyan/30"></div>
+                      <span className="inline-block text-accent-cyan text-[8px] md:text-[10px] font-mono uppercase tracking-[0.4em]">Patient Instruction</span>
+                      <div className="h-px w-6 md:w-8 bg-accent-cyan/30"></div>
+                    </div>
+                    <p 
+                      className={`leading-tight text-white italic max-w-3xl mx-auto drop-shadow-2xl transition-all duration-300 ${
+                        currentLanguage === 'arabic' 
+                          ? 'font-sans text-3xl md:text-6xl text-right' 
+                          : 'font-serif text-2xl md:text-5xl'
+                      }`}
+                      dir={currentLanguage === 'arabic' ? 'rtl' : 'ltr'}
+                    >
+                      &ldquo;{(currentInstruction.translations && currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>]) || currentInstruction.english}&rdquo;
+                    </p>
                   </div>
-                  <p 
-                    className={`leading-tight text-white italic max-w-3xl mx-auto drop-shadow-2xl transition-all duration-300 ${
-                      currentLanguage === 'arabic' 
-                        ? 'font-sans text-3xl md:text-6xl text-right' 
-                        : 'font-serif text-2xl md:text-5xl'
-                    }`}
-                    dir={currentLanguage === 'arabic' ? 'rtl' : 'ltr'}
-                  >
-                    &ldquo;{currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>]}&rdquo;
-                  </p>
-                </div>
-                <div className="flex items-center justify-center gap-4 opacity-70">
-                  <div className="h-px w-8 md:w-12 bg-accent-cyan/20"></div>
-                  <p 
-                    className="text-base md:text-2xl text-accent-cyan font-light italic"
-                  >
-                    {currentInstruction.english}
-                  </p>
-                  <div className="h-px w-8 md:w-12 bg-accent-cyan/20"></div>
-                </div>
-                
-                <div className="flex flex-col gap-4">
-                  <button
-                    onClick={() => speak(currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>], currentLanguage)}
-                    className="mx-auto flex items-center gap-4 bg-accent-cyan px-8 md:px-10 py-4 md:py-5 rounded-2xl text-slate-950 font-bold hover:brightness-110 active:scale-[0.95] transition-all shadow-[0_0_40px_rgba(34,211,238,0.4)] group overflow-hidden relative min-w-[200px] justify-center"
-                  >
-                    <div className="absolute inset-0 bg-white/20 translate-y-full hover:translate-y-0 transition-transform duration-300"></div>
-                    {isSpeaking ? (
-                      <div className="flex items-end gap-1 h-5 relative z-10">
-                        {[0.4, 0.8, 0.6, 1, 0.5].map((h, i) => (
-                          <motion.div
-                            key={i}
-                            animate={{ height: ['30%', '100%', '30%'] }}
-                            transition={{ duration: 0.6, repeat: Infinity, delay: i * 0.1, ease: "easeInOut" }}
-                            className="w-1 bg-slate-950 rounded-full"
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <Volume2 size={24} className="relative z-10 group-hover:scale-110 transition-transform" />
-                    )}
-                    <span className="relative z-10 text-[10px] md:text-xs uppercase tracking-[0.3em]">
-                      {isSpeaking ? 'Transmitting...' : 'Play Phrase'}
-                    </span>
-                  </button>
-                  <p className="text-[9px] font-mono uppercase tracking-widest text-slate-500 opacity-60">Keyboard Shortcut: 'S'</p>
-                </div>
-              </motion.div>
+                  <div className="flex items-center justify-center gap-4 opacity-70">
+                    <div className="h-px w-8 md:w-12 bg-accent-cyan/20"></div>
+                    <p 
+                      className="text-base md:text-2xl text-accent-cyan font-light italic"
+                    >
+                      {currentInstruction.english}
+                    </p>
+                    <div className="h-px w-8 md:w-12 bg-accent-cyan/20"></div>
+                  </div>
+                  
+                  <div className="flex flex-col gap-4">
+                    <button
+                      onClick={() => {
+                        const textToSpeak = (currentInstruction.translations && currentInstruction.translations[currentLanguage as Exclude<Language, 'english'>]) || currentInstruction.english;
+                        speak(textToSpeak, currentLanguage);
+                      }}
+                      className="mx-auto flex items-center gap-4 bg-accent-cyan px-8 md:px-10 py-4 md:py-5 rounded-2xl text-slate-950 font-bold hover:brightness-110 active:scale-[0.95] transition-all shadow-[0_0_40px_rgba(34,211,238,0.4)] group overflow-hidden relative min-w-[200px] justify-center"
+                    >
+                      <div className="absolute inset-0 bg-white/20 translate-y-full hover:translate-y-0 transition-transform duration-300"></div>
+                      {isSpeaking ? (
+                        <div className="flex items-end gap-1 h-5 relative z-10">
+                          {[0.4, 0.8, 0.6, 1, 0.5].map((h, i) => (
+                            <motion.div
+                              key={i}
+                              animate={{ height: ['30%', '100%', '30%'] }}
+                              transition={{ duration: 0.6, repeat: Infinity, delay: i * 0.1, ease: "easeInOut" }}
+                              className="w-1 bg-slate-950 rounded-full"
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <Volume2 size={24} className="relative z-10 group-hover:scale-110 transition-transform" />
+                      )}
+                      <span className="relative z-10 text-[10px] md:text-xs uppercase tracking-[0.3em]">
+                        {isSpeaking ? 'Transmitting...' : 'Play Phrase'}
+                      </span>
+                    </button>
+                    <p className="text-[9px] font-mono uppercase tracking-widest text-slate-500 opacity-60">Keyboard Shortcut: 'S'</p>
+                  </div>
+                </motion.div>
+              )}
             </AnimatePresence>
 
             {/* Progress Bar (Subtle) */}
             <div className="absolute bottom-6 md:bottom-8 flex gap-2 md:gap-3 px-4 flex-wrap justify-center">
-              {INSTRUCTIONS.map((_, idx) => (
+              {currentInstructionsList.map((_, idx) => (
                 <button
                   key={idx}
                   onClick={() => setActiveStep(idx)}
@@ -374,7 +491,7 @@ export default function App() {
 
           {/* Technician Control Pad - Glass Cards */}
           <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 overflow-y-auto md:overflow-y-auto pr-2 custom-scrollbar max-h-none md:max-h-[30%] min-h-[200px] md:min-h-[120px]">
-            {INSTRUCTIONS.map((step, idx) => (
+            {currentInstructionsList.map((step, idx) => (
               <button 
                 key={step.id}
                 onClick={() => setActiveStep(idx)}
@@ -397,42 +514,56 @@ export default function App() {
                 <span className={`text-[11px] md:text-xs leading-relaxed line-clamp-2 ${
                   activeStep === idx ? 'text-white font-medium' : 'text-slate-500 font-light'
                 }`}>
-                  {step.english}
+                  {getDynamicInstruction(idx)?.english || step.english}
                 </span>
               </button>
             ))}
           </section>
 
           {/* AI Ad-hoc Translation Section */}
-          <section className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-4 md:p-5 flex flex-col md:flex-row items-center gap-4 shadow-xl">
-            <div className="flex-1 relative w-full group">
-              <input
-                type="text"
-                value={customPhrase}
-                onChange={(e) => setCustomPhrase(e.target.value)}
-                placeholder="Type custom instruction..."
-                className="w-full bg-white/5 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:bg-white/10 focus:border-white/20 transition-all font-serif italic"
-              />
-              <Sparkles className="absolute right-4 top-1/2 -translate-y-1/2 text-orange-400 opacity-40 group-focus-within:opacity-100 transition-opacity" size={14} />
-            </div>
-            <div className="flex gap-2 w-full md:w-auto">
-              <button 
-                onClick={handleTranslateCustom}
-                disabled={isTranslating || !customPhrase}
-                className="flex-1 md:flex-none px-6 md:px-8 py-3 bg-white/5 border border-white/10 rounded-xl text-[10px] uppercase font-bold tracking-[0.2em] text-slate-300 hover:bg-white/10 transition-all disabled:opacity-30"
-              >
-                {isTranslating ? 'Wait...' : 'Translate'}
-              </button>
-              {translatedCustomPhrase && (
-                <button
-                  onClick={() => speak(translatedCustomPhrase, currentLanguage)}
-                  className="px-6 md:px-8 py-3 bg-accent-cyan text-slate-950 rounded-xl text-[10px] uppercase font-bold tracking-[0.2em] flex items-center gap-2 shadow-[0_0_20px_rgba(34,211,238,0.3)] hover:scale-105 transition-all"
+          <section className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-4 md:p-5 flex flex-col gap-3 shadow-xl">
+            <div className="flex flex-col md:flex-row items-center gap-4 w-full">
+              <div className="flex-1 relative w-full group">
+                <input
+                  type="text"
+                  value={customPhrase}
+                  onChange={(e) => {
+                    setCustomPhrase(e.target.value);
+                    resetCustomTranslation();
+                  }}
+                  placeholder="Type custom instruction..."
+                  className="w-full bg-white/5 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:bg-white/10 focus:border-white/20 transition-all font-serif italic"
+                />
+                <Sparkles className="absolute right-4 top-1/2 -translate-y-1/2 text-orange-400 opacity-40 group-focus-within:opacity-100 transition-opacity" size={14} />
+              </div>
+              <div className="flex gap-2 w-full md:w-auto">
+                <button 
+                  onClick={handleTranslateCustom}
+                  disabled={isTranslating || !customPhrase}
+                  className="flex-1 md:flex-none px-6 md:px-8 py-3 bg-white/5 border border-white/10 rounded-xl text-[10px] uppercase font-bold tracking-[0.2em] text-slate-300 hover:bg-white/10 transition-all disabled:opacity-30"
                 >
-                  <Volume2 size={14} />
-                  Speak
+                  {isTranslating ? 'Wait...' : 'Translate'}
                 </button>
-              )}
+                {translatedCustomPhrase && !translationError && (
+                  <button
+                    onClick={() => speak(translatedCustomPhrase, currentLanguage)}
+                    className="px-6 md:px-8 py-3 bg-accent-cyan text-slate-950 rounded-xl text-[10px] uppercase font-bold tracking-[0.2em] flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(34,211,238,0.3)] hover:scale-105 transition-all"
+                  >
+                    <Volume2 size={14} />
+                    Speak
+                  </button>
+                )}
+              </div>
             </div>
+            <p className="text-[11px] text-slate-400">Custom translation uses your browser when supported. Do not enter patient-identifying details; verify translations with a qualified interpreter.</p>
+            {translatedCustomPhrase && !translationError && (
+              <p dir={currentLanguage === 'arabic' ? 'rtl' : 'ltr'} className="text-sm text-accent-cyan font-medium px-1" aria-live="polite">{translatedCustomPhrase}</p>
+            )}
+            {translationError && (
+              <p className="text-[10px] md:text-xs text-red-400 font-mono italic px-1">
+                ⚠ {translationError}
+              </p>
+            )}
           </section>
         </main>
       </div>
@@ -446,12 +577,12 @@ export default function App() {
           </span>
           <span className="hidden sm:inline flex items-center gap-2">
              <div className="w-1 h-1 rounded-full bg-slate-700"></div>
-            System: Neural v2.5
+            System: Browser translation
           </span>
         </div>
         <div className="flex gap-8 items-center">
-          <span className="text-accent-cyan/40 italic capitalize tracking-normal animate-pulse hidden md:inline">Synchronized and ready...</span>
-          <span className="text-[8px] md:text-[10px]">OptiTranslate &times; AI Studio</span>
+          <span className="text-accent-cyan/40 italic capitalize tracking-normal animate-pulse hidden md:inline">Ready</span>
+          <span className="text-[8px] md:text-[10px]">Gabe's Visual Field Translator</span>
         </div>
       </footer>
 

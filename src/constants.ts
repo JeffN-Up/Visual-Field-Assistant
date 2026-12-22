@@ -1,6 +1,6 @@
 import { InstructionStep } from './types';
 
-export const INSTRUCTIONS: InstructionStep[] = [
+export const STANDARD_INSTRUCTIONS: InstructionStep[] = [
   {
     id: 'welcome',
     english: 'Welcome. Please have a seat and get comfortable.',
@@ -127,5 +127,91 @@ export const INSTRUCTIONS: InstructionStep[] = [
       arabic: 'انتهى الاختبار تماماً. يمكنك الجلوس والاسترخاء الآن.',
     },
   },
+  {
+    id: 'eye_joke',
+    english: 'To finish up, a little joke: Why did the smartphone wear glasses? Because it lost all of its contacts!',
+    translations: {
+      spanish: 'Para terminar, un pequeño chiste de ojos: ¿Por qué el teléfono móvil llevaba gafas? ¡Porque había perdido todos sus contactos!',
+      french: 'Pour terminer, une petite blague : Pourquoi le smartphone porte-t-il des lunettes ? Parce qu\'il a perdu tous ses contacts !',
+      arabic: 'لإنهاء الاختبار، إليك نكتة صغيرة: لماذا يرتدي الهاتف الذكي النظارات؟ لأنه فقد كل جهات الاتصال الخاصة به!',
+    },
+  },
 ];
 
+export const PTOSIS_INSTRUCTIONS: InstructionStep[] = [
+  {
+    id: 'ptosis_welcome',
+    english: 'Welcome. Please have a seat and get comfortable for our visual field eyelid test.',
+    translations: {
+      spanish: 'Bienvenido. Por favor, tome asiento y póngase cómodo para nuestra prueba de párpados y campo visual.',
+      french: 'Bienvenue. Veuillez vous asseoir et vous installer confortablement pour notre test de paupière et de champ visuel.',
+      arabic: 'أهلاً بك. يرجى الجلوس والشعور بالراحة من أجل اختبار الجفن والمجال البصري.',
+    },
+  },
+  {
+    id: 'ptosis_explanation',
+    english: 'During this test, you must look straight ahead and click the button only when you see a flash of light.',
+    translations: {
+      spanish: 'Durante esta prueba, debe mirar hacia adelante y presionar el botón únicamente cuando vea un destello de luz.',
+      french: 'Pendant ce test, vous devez regarder droit devant vous et appuyer sur le bouton uniquement lorsque vous voyez un flash de lumière.',
+      arabic: 'خلال هذا الاختبار، يجب أن تنظر مباشرة إلى الأمام وتضغط على الزر فقط عندما ترى وميضاً من الضوء.',
+    },
+  },
+  {
+    id: 'raise_eyelid_right',
+    english: 'Please raise your upper eyelid with your finger for the test, starting with the right eye.',
+    translations: {
+      spanish: 'Por favor, levante su párpado superior con el dedo para la prueba, comenzando con el ojo derecho.',
+      french: 'Veuillez soulever votre paupière supérieure avec votre doigt pour le test, en commençant par l\'œil droit.',
+      arabic: 'يرجى رفع جفنك العلوي بإصبعك للاختبار، بدءاً بالعين اليمنى.',
+    },
+  },
+  {
+    id: 'lock_focus_orange',
+    english: 'Lock your focus and gaze onto the small orange light at the bottom of the cross straight ahead.',
+    translations: {
+      spanish: 'Fije su mirada y concéntrese en la pequeña luz naranja en la parte inferior de la cruz que está justo enfrente.',
+      french: 'Fixez votre regard et concentrez-vous sur la petite lumière orange au bas de la croix droit devant vous.',
+      arabic: 'ثبّت تركيزك ونظرك على الضوء البرتقالي الصغير في أسفل الصليب مباشرة أمامك.',
+    },
+  },
+  {
+    id: 'repeat_left',
+    english: 'Now, we will repeat this process for the left eye. Please raise your left eyelid with your finger.',
+    translations: {
+      spanish: 'Ahora, repetiremos este proceso para el ojo izquierdo. Por favor, levante su párpado izquierdo con el dedo.',
+      french: 'Maintenant, nous allons répéter ce processus pour l\'œil gauche. Veuillez soulever votre paupière gauche avec votre doigt.',
+      arabic: 'الآن، سنقوم بتكرار هذه العملية للعين اليسرى. يرجى رفع جفنك الأيسر بإصبعك.',
+    },
+  },
+  {
+    id: 'repeat_no_holding',
+    english: 'Lastly, we will repeat the test again without holding the eyelids. Just blink and look naturally.',
+    translations: {
+      spanish: 'Por último, repetiremos la prueba de nuevo sin sostener los párpados. Simplemente parpadee y mire con naturalidad.',
+      french: 'Enfin, nous allons répéter le test à nouveau sans retenir les paupières. Clignez simplement des yeux et regardez naturellement.',
+      arabic: 'أخيراً، سنقوم بتكرار الاختبار مرة أخرى دون إمساك الجفون. فقط ارمش وانظر بشكل طبيعي.',
+    },
+  },
+  {
+    id: 'ptosis_finished',
+    english: 'The test is completely finished. You can relax now, thank you so much!',
+    translations: {
+      spanish: 'La prueba ha terminado por completo. Ahora puede relajarse, ¡muchas gracias!',
+      french: 'Le test est complètement terminé. Vous pouvez vous détendre maintenant, merci beaucoup !',
+      arabic: 'انتهى الاختبار تماماً. يمكنك الاسترخاء الآن، شكراً جزيلاً لك!',
+    },
+  },
+  {
+    id: 'ptosis_joke',
+    english: 'To finish up, a little joke: Why did the smartphone wear glasses? Because it lost all of its contacts!',
+    translations: {
+      spanish: 'Para terminar, un pequeño chiste de ojos: ¿Por qué el teléfono móvil llevaba gafas? ¡Porque había perdido todos sus contactos!',
+      french: 'Pour terminer, une petite blague : Pourquoi le smartphone porte-t-il des lunettes ? Parce qu\'il a perdu tous ses contacts !',
+      arabic: 'لإنهاء الاختبار، إليك نكتة صغيرة: لماذا يرتدي الهاتف الذكي النظارات؟ لأنه فقد كل جهات الاتصال الخاصة به!',
+    },
+  },
+];
+
+// Fallback for backwards compatibility or single references
+export const INSTRUCTIONS = STANDARD_INSTRUCTIONS;

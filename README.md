@@ -1,20 +1,16 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Gabe's Visual Field Translator
 
-# Run and deploy your AI Studio app
+Visual field testing instruction assistant for ophthalmic technicians: Spanish, French and Arabic; standard SITA and ptosis protocols. Preset translations and browser speech work without a Gemini key or a paid Google account.
 
-This contains everything you need to run your app locally.
+## Run locally
 
-View your app in AI Studio: https://ai.studio/apps/a9c0cce3-225f-4a17-a3ad-b41171966af8
+```sh
+npm install
+npm run dev
+```
 
-## Run Locally
+## Deploy to Render
 
-**Prerequisites:**  Node.js
+Create a Static Site from the `gabes-render` branch. Build command: `npm install && npm run build`. Publish directory: `dist`. No environment variables or service API keys are required.
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Custom phrases use the browser's on-device Translator API if available; unsupported browsers/languages are reported clearly. The original preset instructions continue to work. Speech depends on available browser/device voices. Verify all translations and clinical instructions with qualified staff/interpreters before patient use, and do not enter identifying patient information.
