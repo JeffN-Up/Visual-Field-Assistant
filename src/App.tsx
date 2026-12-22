@@ -254,13 +254,13 @@ export default function App() {
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-500/5 rounded-full blur-[120px] pointer-events-none"></div>
 
       {/* App Header */}
-      <header className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center mb-6 md:mb-8 border-b border-white/10 pb-6 shrink-0 backdrop-blur-sm gap-4">
+      <header className="relative z-10 flex flex-col xl:flex-row xl:flex-wrap justify-between items-start xl:items-center mb-6 md:mb-8 border-b border-white/10 pb-6 shrink-0 backdrop-blur-sm gap-4">
         <div>
           <h1 className="text-[10px] font-mono tracking-[0.3em] text-accent-cyan uppercase opacity-80 flex items-center gap-2">
             <LayoutGrid size={12} />
             Clinical Translation System
           </h1>
-          <h2 className="text-xl md:text-2xl font-light tracking-tight">Gabe's Visual Field Translator <span className="text-slate-500 font-extralight italic">v2.4</span></h2>
+          <h2 className="neon-retro-title">Gabe's Visual Field Translator</h2>
         </div>
           <div className="flex flex-wrap gap-3 w-full md:w-auto">
             <div className="flex-1 md:flex-none flex bg-white/5 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden shadow-xl">
@@ -384,7 +384,7 @@ export default function App() {
               <span className="text-[10px] uppercase font-bold text-slate-400">Ready for Stream</span>
             </div>
             <p className="text-[11px] leading-relaxed text-slate-500 italic mb-4">
-              Neural processing active. Select instruction to transmit.
+              Select an instruction to play for the patient.
             </p>
             <button 
               onClick={resetSteps}
@@ -605,3 +605,4 @@ export default function App() {
     </div>
   );
 }
+
