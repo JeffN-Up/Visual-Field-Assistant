@@ -254,7 +254,7 @@ export default function App() {
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-500/5 rounded-full blur-[120px] pointer-events-none"></div>
 
       {/* App Header */}
-      <header className="relative z-10 flex flex-col xl:flex-row xl:flex-wrap justify-between items-start xl:items-center mb-6 md:mb-8 border-b border-white/10 pb-6 shrink-0 backdrop-blur-sm gap-4">
+      <header className="relative z-10 flex flex-col lg:flex-row lg:flex-wrap justify-between items-start lg:items-center mb-6 md:mb-8 border-b border-white/10 pb-6 shrink-0 backdrop-blur-sm gap-4">
         <div>
           <h1 className="text-[10px] font-mono tracking-[0.3em] text-accent-cyan uppercase opacity-80 flex items-center gap-2">
             <LayoutGrid size={12} />
@@ -294,7 +294,7 @@ export default function App() {
           </div>
       </header>
 
-      <div className="relative z-10 flex-1 flex flex-col md:grid md:grid-cols-12 gap-6 md:gap-8 min-h-0 overflow-y-auto md:overflow-hidden pb-20 md:pb-0">
+      <div className="relative z-10 flex-1 flex flex-col md:grid md:grid-cols-12 md:items-start gap-6 md:gap-8 min-h-0 overflow-y-auto custom-scrollbar pb-20 md:pb-0">
         {/* Left Sidebar: Language Selection & Protocol Selection */}
         <nav className="shrink-0 md:col-span-3 flex flex-col gap-5 min-h-0">
           <div>
@@ -399,7 +399,7 @@ export default function App() {
         {/* Center: Main Instruction Console */}
         <main className="md:col-span-9 flex flex-col gap-6 min-h-0">
           {/* Active Display - The Primary Communicator */}
-          <div className="relative flex-1 rounded-[32px] bg-white/[0.02] backdrop-blur-2xl border border-white/10 p-6 md:p-14 flex flex-col justify-center items-center text-center overflow-hidden shrink-0 shadow-2xl min-h-[300px]">
+          <div className="relative rounded-[32px] bg-white/[0.02] backdrop-blur-2xl border border-white/10 p-6 md:p-8 flex flex-col justify-center items-center text-center shrink-0 shadow-2xl min-h-[300px]">
             {/* Inner Glow */}
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent"></div>
             
@@ -411,7 +411,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-                  className="relative z-10 space-y-6 md:space-y-10"
+                  className="relative z-10 space-y-4 md:space-y-6"
                 >
                   <div>
                     <div className="flex items-center justify-center gap-3 mb-4 md:mb-6">
@@ -422,8 +422,8 @@ export default function App() {
                     <p 
                       className={`leading-tight text-white italic max-w-3xl mx-auto drop-shadow-2xl transition-all duration-300 ${
                         currentLanguage === 'arabic' 
-                          ? 'font-sans text-3xl md:text-6xl text-right' 
-                          : 'font-serif text-2xl md:text-5xl'
+                          ? 'font-sans text-3xl md:text-5xl text-right' 
+                          : 'font-serif text-2xl md:text-4xl xl:text-5xl'
                       }`}
                       dir={currentLanguage === 'arabic' ? 'rtl' : 'ltr'}
                     >
@@ -474,7 +474,7 @@ export default function App() {
             </AnimatePresence>
 
             {/* Progress Bar (Subtle) */}
-            <div className="absolute bottom-6 md:bottom-8 flex gap-2 md:gap-3 px-4 flex-wrap justify-center">
+            <div className="relative mt-5 flex gap-2 md:gap-3 px-4 flex-wrap justify-center">
               {currentInstructionsList.map((_, idx) => (
                 <button
                   key={idx}
@@ -490,7 +490,7 @@ export default function App() {
           </div>
 
           {/* Technician Control Pad - Glass Cards */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 overflow-y-auto md:overflow-y-auto pr-2 custom-scrollbar max-h-none md:max-h-[30%] min-h-[200px] md:min-h-[120px]">
+          <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 auto-rows-[minmax(74px,auto)] gap-3 shrink-0 overflow-y-auto pr-2 custom-scrollbar max-h-[320px] md:max-h-[182px] min-h-[160px]">
             {currentInstructionsList.map((step, idx) => (
               <button 
                 key={step.id}
@@ -507,12 +507,12 @@ export default function App() {
                   </div>
                 )}
                 <span className={`text-[10px] uppercase tracking-[0.2em] font-bold mb-1.5 ${
-                  activeStep === idx ? 'text-accent-cyan opacity-100' : 'text-slate-500 group-hover:text-slate-300 opacity-60'
+                  activeStep === idx ? 'text-accent-cyan opacity-100' : 'text-slate-400 group-hover:text-slate-300'
                 }`}>
                   Phrase {idx + 1}
                 </span>
                 <span className={`text-[11px] md:text-xs leading-relaxed line-clamp-2 ${
-                  activeStep === idx ? 'text-white font-medium' : 'text-slate-500 font-light'
+                  activeStep === idx ? 'text-white font-medium' : 'text-slate-300 font-normal'
                 }`}>
                   {getDynamicInstruction(idx)?.english || step.english}
                 </span>
@@ -521,7 +521,7 @@ export default function App() {
           </section>
 
           {/* AI Ad-hoc Translation Section */}
-          <section className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-4 md:p-5 flex flex-col gap-3 shadow-xl">
+          <section className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-4 md:p-5 flex flex-col gap-3 shadow-xl shrink-0">
             <div className="flex flex-col md:flex-row items-center gap-4 w-full">
               <div className="flex-1 relative w-full group">
                 <input
